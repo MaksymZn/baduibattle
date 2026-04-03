@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bad UI: Катапульта (Парабола)</title>
+    <style>
+        :root {
+            --primary: #FF9800;
+            --accent: #F44336;
+            --bg: #263238;
+            --panel: #37474F;
+            --text: #ECEFF1;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .widget {
+            background: var(--panel);
+            padding: 25px;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            width: 320px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .volume-header {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        h2 {
+            margin: 0;
+            font-size: 1.2rem;
+            color: #B0BEC5;
+        }
+
+        .volume-text {
+            font-size: 2.5rem;
+            font-weight: 900;
+            color: var(--primary);
+            font-variant-numeric: tabular-nums;
+        }
+
+        canvas {
+            background-color: #ECEFF1;
+            border: 4px solid #546E7A;
+            border-radius: 8px;
+            box-shadow: inset 0 0 15px rgba(0,0,0,0.2);
+            cursor: grab;
+            touch-action: none; 
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        .btn-save {
+            width: 100%;
+            padding: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            background-color: var(--primary);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            margin-top: 15px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        .btn-save:hover { background-color: #F57C00; }
+        .btn-save:active { transform: scale(0.98); }
+        .btn-save:disabled {
+            background-color: #546E7A;
+            color: #90A4AE;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .description {
+            max-width: 450px;
+            background: var(--panel);
+            padding: 20px;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            line-height: 1.6;
+            color: #CFD8DC;
+        }
+
+        .description h3 {
+            margin-top: 0;
+            color: var(--primary);
+            border-bottom: 1px solid #546E7A;
+            padding-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="widget">
+        <div class="volume-header">
+            <h2>Гучність:</h2>
+            <div class="volume-text"><span id="vol-display">0</span>%</div>
+        </div>
+        
+        <canvas id="game-canvas" width="300" height="400"></canvas>
+
+        <button class="btn-save" id="btn-save">Зафіксувати</button>
+    </div>
+
+    <section class="description">
+        <h3>Про цей контролер: Катапульта (Парабола)</h3>
+        <p><strong>Що робить:</strong> Значення гучності визначається висотою, на якій ваш "снаряд" прилипне до стіни.</p>
+        <p><strong>Як працює:</strong> Бічні стіни повністю вкриті "липучкою" — снаряд прилипає одразу, але відскакує від підлоги (можна користуватися). Але через високу гравітацію він швидко падає по параболі. Щоб дістати до найвищих значень гучності, доведеться проявити точність.</p>
+    </section>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const volDisplay = document.getElementById('vol-display');
+        const btnSave = document.getElementById('btn-save');
+
+        const GRAVITY = 4.45;  
+        const TENSION = 0.7;  
+        const MAX_DRAG = 75; 
+        const BOUNCE = 0.95;  
+
+        let state = 'idle'; 
+        let isSaved = false;
+        let volume = 0;
+        let animationFrameId;
+
+        const anchor = { x: 150, y: 350 };
+        
+        let ball = {
+            x: anchor.x,
+            y: anchor.y,
+            r: 10, 
+            vx: 0,
+            vy: 0
+        };
+
+        let pointer = { x: anchor.x, y: anchor.y };
+
+        function updateVolumeByPosition() {
+            if (isSaved) return;
+
+            let calculatedVol = 100 - ((ball.y - 50) / 300) * 100;
+            volume = Math.max(0, Math.min(100, Math.round(calculatedVol)));
+            volDisplay.textContent = volume;
+        }
+
+        function loop() {
+            updatePhysics();
+            drawGame();
+            
+            if (!isSaved) {
+                animationFrameId = requestAnimationFrame(loop);
+            }
+        }
+
+        function updatePhysics() {
+            if (state === 'dragging') {
+                let dx = pointer.x - anchor.x;
+                let dy = pointer.y - anchor.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance > MAX_DRAG) {
+                    ball.x = anchor.x + (dx / distance) * MAX_DRAG;
+                    ball.y = anchor.y + (dy / distance) * MAX_DRAG;
+                } else {
+                    ball.x = pointer.x;
+                    ball.y = pointer.y;
+                }
+                updateVolumeByPosition();
+            } 
+            else if (state === 'flying') {
+                ball.vy += GRAVITY;
+
+                ball.x += ball.vx;
+                ball.y += ball.vy;
+                
+                // Стеля
+                if (ball.y <= ball.r) {
+                    ball.y = ball.r;
+                    ball.vy = -ball.vy * BOUNCE;
+                }
+                
+                // Підлога
+                if (ball.y >= canvas.height - ball.r) {
+                    ball.y = canvas.height - ball.r;
+                    ball.vy = -ball.vy * BOUNCE;
+                    ball.vx *= 0.95; 
+                    
+                    if (Math.abs(ball.vy) < 1 && Math.abs(ball.vx) < 0.5) {
+                        state = 'settled';
+                        ball.vx = 0;
+                        ball.vy = 0;
+                    }
+                }
+
+                // Бічні стіни - липкі на 100% при першому ж торканні
+                if (ball.x <= ball.r) {
+                    ball.x = ball.r;
+                    stickToWall();
+                } else if (ball.x >= canvas.width - ball.r) {
+                    ball.x = canvas.width - ball.r;
+                    stickToWall();
+                }
+
+                updateVolumeByPosition();
+            }
+        }
+
+        function stickToWall() {
+            state = 'settled';
+            ball.vx = 0;
+            ball.vy = 0;
+            canvas.style.transform = `translateX(${Math.random() > 0.5 ? 6 : -6}px)`;
+            setTimeout(() => canvas.style.transform = 'none', 80);
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawScale();
+
+            // База
+            ctx.fillStyle = '#546E7A';
+            ctx.fillRect(140, 350, 20, 50);
+            ctx.beginPath();
+            ctx.arc(150, 350, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Гумка
+            if (state === 'dragging' || state === 'idle') {
+                ctx.beginPath();
+                ctx.moveTo(150, 350);
+                ctx.lineTo(ball.x, ball.y);
+                ctx.strokeStyle = '#37474F';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            }
+
+            // Кулька
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+            ctx.fillStyle = state === 'settled' ? '#4CAF50' : '#FF9800';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#E65100';
+            ctx.stroke();
+            
+            // Відблиск
+            ctx.beginPath();
+            ctx.arc(ball.x - 3, ball.y - 3, 3, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.fill();
+        }
+
+        function drawScale() {
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'left';
+            
+            for (let i = 0; i <= 10; i++) {
+                let y = 350 - (i * 30); 
+                let volVal = i * 10;
+                
+                ctx.fillStyle = '#B0BEC5'; 
+                
+                ctx.fillRect(0, y, 10, 2);
+                ctx.fillText(volVal, 15, y + 4);
+                
+                ctx.fillRect(canvas.width - 10, y, 10, 2);
+                ctx.textAlign = 'right';
+                ctx.fillText(volVal, canvas.width - 15, y + 4);
+                ctx.textAlign = 'left';
+            }
+        }
+
+        function getMousePos(evt) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+            const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handleStart(e) {
+            if (isSaved) return;
+            e.preventDefault();
+            const pos = getMousePos(e);
+            
+            if (state === 'settled') {
+                resetBall();
+                return;
+            }
+            
+            state = 'dragging';
+            pointer = pos;
+        }
+
+        function handleMove(e) {
+            if (state === 'dragging' && !isSaved) {
+                e.preventDefault();
+                pointer = getMousePos(e);
+            }
+        }
+
+        function handleEnd(e) {
+            if (state === 'dragging' && !isSaved) {
+                e.preventDefault();
+                state = 'flying';
+                
+                ball.vx = (anchor.x - ball.x) * TENSION;
+                ball.vy = (anchor.y - ball.y) * TENSION;
+            }
+        }
+
+        function resetBall() {
+            state = 'idle';
+            ball.x = anchor.x;
+            ball.y = anchor.y;
+            ball.vx = 0;
+            ball.vy = 0;
+            updateVolumeByPosition();
+        }
+
+        canvas.addEventListener('mousedown', handleStart);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+
+        canvas.addEventListener('touchstart', handleStart, { passive: false });
+        window.addEventListener('touchmove', handleMove, { passive: false });
+        window.addEventListener('touchend', handleEnd, { passive: false });
+
+        btnSave.addEventListener('click', () => {
+            if (isSaved) return;
+            isSaved = true;
+            cancelAnimationFrame(animationFrameId);
+            
+            btnSave.disabled = true;
+            btnSave.textContent = "Зафіксовано!";
+            canvas.style.opacity = '0.7';
+
+            alert(`Фізику зупинено! Гучність зафіксовано на рівні ${volume}%`);
+        });
+
+        resetBall();
+        loop();
+
+    </script>
+</body>
+</html>
